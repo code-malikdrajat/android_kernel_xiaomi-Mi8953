@@ -7,6 +7,10 @@ on:
         description: Nama kernel untuk zip hasil
         required: true
         default: Droidspaces
+  # workflow_dispatch hanya bisa dipanggil jika workflow ada di branch default;
+  # branch default (lineage-20) tidak disentuh, jadi jalankan lewat push.
+  push:
+    branches: [droidspaces]
 
 permissions:
   contents: read
@@ -15,7 +19,7 @@ env:
   CLANG_VER: clang-r547379
   DEFCONFIG: vendor/msm8953-perf_defconfig
   FRAGMENTS: arch/arm64/configs/mi8953.config arch/arm64/configs/droidspaces.config
-  KERNELNAME: ${{ inputs.kernelname }}
+  KERNELNAME: ${{ inputs.kernelname || 'Droidspaces' }}
 
 jobs:
   build:
@@ -147,6 +151,6 @@ jobs:
       - name: Unggah artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Kernel-${{ inputs.kernelname }}-vince
+          name: Kernel-${{ inputs.kernelname || 'Droidspaces' }}-vince
           path: ${{ env.ZIPNAME }}
           if-no-files-found: error
