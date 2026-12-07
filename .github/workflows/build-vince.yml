@@ -131,12 +131,10 @@ jobs:
           export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
           export CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm
           export OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip
-          export LLVM_IAS=1
+          export LLVM=1 LLVM_IAS=1
           export KBUILD_BUILD_USER=Ghnkz KBUILD_BUILD_HOST=AmeMikana
           export PATH="$PWD/prebuilts/clang/host/linux-x86/$CLANG_VER/bin:$PATH"
-          command -v arm-linux-gnueabi-ld \
-            || { echo "::error::arm-linux-gnueabi-ld tidak ada (compat vDSO)"; exit 1; }
-          make -j"$(nproc)" O=out LD_ARM32=arm-linux-gnueabi-ld Image.gz-dtb
+          make -j"$(nproc)" O=out Image.gz-dtb
 
       - name: Kemas AnyKernel3
         run: |
