@@ -1,0 +1,152 @@
+name: Build vince (msm8953)
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernelname:
+        description: Nama kernel untuk zip hasil
+        required: true
+        default: Droidspaces
+
+permissions:
+  contents: read
+
+env:
+  CLANG_VER: clang-r547379
+  DEFCONFIG: vendor/msm8953-perf_defconfig
+  FRAGMENTS: arch/arm64/configs/mi8953.config arch/arm64/configs/droidspaces.config
+  KERNELNAME: ${{ inputs.kernelname }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Dependensi build
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison flex libssl-dev build-essential \
+            gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi zip
+
+      - name: Ambil AOSP clang
+        run: |
+          set -euo pipefail
+          dest="$PWD/prebuilts/clang/host/linux-x86/$CLANG_VER"
+          mkdir -p "$dest"
+          curl -fL --retry 3 -o "$CLANG_VER.tar.gz" \
+            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/$CLANG_VER.tar.gz"
+          tar -xzf "$CLANG_VER.tar.gz" -C "$dest"
+          rm -f "$CLANG_VER.tar.gz"
+          "$dest/bin/clang" --version
+
+      - name: Defconfig vince + droidspaces.config
+        run: |
+          set -euo pipefail
+          export ARCH=arm64 SUBARCH=arm64
+          make O=out "$DEFCONFIG"
+          scripts/kconfig/merge_config.sh -O out out/.config $FRAGMENTS
+          make O=out olddefconfig
+          grep -q '^CONFIG_MACH_XIAOMI_VINCE=y$' out/.config \
+            || { echo "::error::CONFIG_MACH_XIAOMI_VINCE tidak aktif"; exit 1; }
+          grep -q '^CONFIG_USER_NS=y$' out/.config \
+            || { echo "::error::CONFIG_USER_NS tidak aktif"; exit 1; }
+
+      - name: Patch Droidspaces (non-GKI)
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/ravindu644/Droidspaces-OSS.git /tmp/droidspaces
+          patch_dir=/tmp/droidspaces/Documentation/resources/kernel-patches/non-GKI
+          shopt -s nullglob
+          patches=("$patch_dir"/*.patch)
+          if [ ${#patches[@]} -eq 0 ]; then
+            echo "::error::Tidak ada patch di $patch_dir"
+            exit 1
+          fi
+
+          applied=0
+          for p in "${patches[@]}"; do
+            name=$(basename "$p")
+            echo "::group::Patch $name"
+            tmp=$(mktemp)
+            # Kernel ini menyimpan kode cgroup di kernel/cgroup.c (layout lama).
+            sed 's#kernel/cgroup/cgroup\.c#kernel/cgroup.c#g' "$p" > "$tmp"
+
+            mapfile -t targets < <(sed -n 's#^+++ b/##p' "$tmp")
+            if [ ${#targets[@]} -eq 0 ]; then
+              echo "::error::$name tidak punya header '+++ b/'"
+              exit 1
+            fi
+
+            missing=0
+            for t in "${targets[@]}"; do
+              if [ ! -e "$t" ]; then
+                echo "Berkas target tidak ada: $t"
+                missing=$((missing + 1))
+              fi
+            done
+
+            if [ "$missing" -eq ${#targets[@]} ]; then
+              echo "::warning::Patch $name DILEWATI: berkas target tidak ada di kernel ini (${targets[*]})"
+              rm -f "$tmp"
+              echo "::endgroup::"
+              continue
+            fi
+
+            if ! patch -p1 --dry-run -f --no-backup-if-mismatch < "$tmp" > /tmp/patch-dry.log 2>&1; then
+              cat /tmp/patch-dry.log
+              echo "::error::Patch $name tidak cocok dengan source kernel"
+              exit 1
+            fi
+            cat /tmp/patch-dry.log
+            patch -p1 -f --no-backup-if-mismatch < "$tmp"
+            applied=$((applied + 1))
+            rm -f "$tmp"
+            echo "::endgroup::"
+          done
+
+          echo "Patch diterapkan: $applied dari ${#patches[@]}"
+          if [ "$applied" -eq 0 ]; then
+            echo "::error::Tidak ada patch Droidspaces yang diterapkan"
+            exit 1
+          fi
+
+      - name: Build Image.gz-dtb
+        run: |
+          set -euo pipefail
+          export ARCH=arm64 SUBARCH=arm64
+          export CLANG_TRIPLE=aarch64-linux-gnu-
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          export CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm
+          export OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip
+          export LLVM_IAS=1
+          export KBUILD_BUILD_USER=Ghnkz KBUILD_BUILD_HOST=AmeMikana
+          export PATH="$PWD/prebuilts/clang/host/linux-x86/$CLANG_VER/bin:$PATH"
+          make -j"$(nproc)" O=out Image.gz-dtb
+
+      - name: Kemas AnyKernel3
+        run: |
+          set -euo pipefail
+          git clone --depth 1 -b mika https://github.com/Ghnkz/Anykernel3 AnyKernel
+          cp out/arch/arm64/boot/Image.gz-dtb AnyKernel/
+          grep -q 'device.name1=vince' AnyKernel/anykernel.sh \
+            || { echo "::error::AnyKernel3 tidak memeriksa device vince"; exit 1; }
+          zipname="Kernel-${KERNELNAME}-$(date -u +%Y%m%d).zip"
+          (cd AnyKernel && zip -r9 "../$zipname" * -x '*.git*' 'README.md' '*placeholder')
+          echo "ZIPNAME=$zipname" >> "$GITHUB_ENV"
+          ls -lh "$zipname"
+
+      - name: Unggah artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kernel-${{ inputs.kernelname }}-vince
+          path: ${{ env.ZIPNAME }}
+          if-no-files-found: error
