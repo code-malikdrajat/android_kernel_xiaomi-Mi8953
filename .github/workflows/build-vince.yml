@@ -51,15 +51,6 @@ jobs:
           rm -f "$CLANG_VER.tar.gz"
           "$dest/bin/clang" --version
 
-      - name: Setup KernelSU-Next v3.4.2
-        run: |
-          set -euo pipefail
-          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/v3.4.2/kernel/setup.sh" | bash -s v3.4.2
-          test -e drivers/kernelsu \
-            || { echo "::error::drivers/kernelsu tidak ada setelah setup"; exit 1; }
-          grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig \
-            || { echo "::error::drivers/Kconfig tidak memuat kernelsu"; exit 1; }
-
       - name: Defconfig vince + droidspaces.config
         run: |
           set -euo pipefail
@@ -73,10 +64,10 @@ jobs:
             || { echo "::error::CONFIG_USER_NS tidak aktif"; exit 1; }
           grep -q '^CONFIG_TUN=y$' out/.config \
             || { echo "::error::CONFIG_TUN tidak aktif"; exit 1; }
-          grep -q '^CONFIG_KPROBES=y$' out/.config \
-            || { echo "::error::CONFIG_KPROBES tidak aktif"; exit 1; }
           grep -q '^CONFIG_KSU=y$' out/.config \
             || { echo "::error::CONFIG_KSU tidak aktif (KernelSU gagal dipilih)"; exit 1; }
+          grep -q '^CONFIG_KSU_TAMPER_SYSCALL_TABLE=y$' out/.config \
+            || { echo "::error::CONFIG_KSU_TAMPER_SYSCALL_TABLE tidak aktif"; exit 1; }
 
       - name: Patch Droidspaces (non-GKI)
         run: |
