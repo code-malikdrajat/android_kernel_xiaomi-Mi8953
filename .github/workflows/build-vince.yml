@@ -62,6 +62,8 @@ jobs:
             || { echo "::error::CONFIG_MACH_XIAOMI_VINCE tidak aktif"; exit 1; }
           grep -q '^CONFIG_USER_NS=y$' out/.config \
             || { echo "::error::CONFIG_USER_NS tidak aktif"; exit 1; }
+          grep -q '^CONFIG_TUN=y$' out/.config \
+            || { echo "::error::CONFIG_TUN tidak aktif"; exit 1; }
 
       - name: Patch Droidspaces (non-GKI)
         run: |
