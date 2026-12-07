@@ -134,7 +134,9 @@ jobs:
           export LLVM_IAS=1
           export KBUILD_BUILD_USER=Ghnkz KBUILD_BUILD_HOST=AmeMikana
           export PATH="$PWD/prebuilts/clang/host/linux-x86/$CLANG_VER/bin:$PATH"
-          make -j"$(nproc)" O=out Image.gz-dtb
+          command -v arm-linux-gnueabi-ld \
+            || { echo "::error::arm-linux-gnueabi-ld tidak ada (compat vDSO)"; exit 1; }
+          make -j"$(nproc)" O=out LD_ARM32=arm-linux-gnueabi-ld Image.gz-dtb
 
       - name: Kemas AnyKernel3
         run: |
