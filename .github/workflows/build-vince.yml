@@ -59,6 +59,8 @@ jobs:
           frags="arch/arm64/configs/mi8953.config arch/arm64/configs/droidspaces.config arch/arm64/configs/version.config"
           if [ "${{ matrix.variant }}" = "ksu" ]; then
             frags="$frags arch/arm64/configs/ksu.config"
+          else
+            frags="$frags arch/arm64/configs/noksu.config"
           fi
           scripts/kconfig/merge_config.sh -O out out/.config $frags
           make O=out olddefconfig
@@ -73,6 +75,9 @@ jobs:
               || { echo "::error::CONFIG_KSU tidak aktif (KernelSU gagal dipilih)"; exit 1; }
             grep -q '^CONFIG_KSU_TAMPER_SYSCALL_TABLE=y$' out/.config \
               || { echo "::error::CONFIG_KSU_TAMPER_SYSCALL_TABLE tidak aktif"; exit 1; }
+          else
+            grep -q '^# CONFIG_KSU is not set$' out/.config \
+              || { echo "::error::Varian noksu masih membawa CONFIG_KSU"; exit 1; }
           fi
 
       - name: Patch Droidspaces (non-GKI)
