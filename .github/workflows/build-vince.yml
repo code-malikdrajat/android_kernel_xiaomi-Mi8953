@@ -2,11 +2,6 @@ name: Build vince (msm8953)
 
 on:
   workflow_dispatch:
-    inputs:
-      kernelname:
-        description: Nama kernel untuk zip hasil
-        required: true
-        default: Droidspaces
   # workflow_dispatch hanya bisa dipanggil jika workflow ada di branch default;
   # branch default (lineage-20) tidak disentuh, jadi jalankan lewat push.
   push:
@@ -18,13 +13,18 @@ permissions:
 env:
   CLANG_VER: clang-r547379
   DEFCONFIG: vendor/msm8953-perf_defconfig
-  FRAGMENTS: arch/arm64/configs/mi8953.config arch/arm64/configs/droidspaces.config arch/arm64/configs/ksu.config
-  KERNELNAME: ${{ inputs.kernelname || 'Droidspaces' }}
 
 jobs:
   build:
+    name: build-${{ matrix.variant }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [noksu, ksu]
+    env:
+      KERNELNAME: Droidspaces-${{ matrix.variant }}
 
     steps:
       - name: Checkout
@@ -56,7 +56,11 @@ jobs:
           set -euo pipefail
           export ARCH=arm64 SUBARCH=arm64
           make O=out "$DEFCONFIG"
-          scripts/kconfig/merge_config.sh -O out out/.config $FRAGMENTS
+          frags="arch/arm64/configs/mi8953.config arch/arm64/configs/droidspaces.config arch/arm64/configs/version.config"
+          if [ "${{ matrix.variant }}" = "ksu" ]; then
+            frags="$frags arch/arm64/configs/ksu.config"
+          fi
+          scripts/kconfig/merge_config.sh -O out out/.config $frags
           make O=out olddefconfig
           grep -q '^CONFIG_MACH_XIAOMI_VINCE=y$' out/.config \
             || { echo "::error::CONFIG_MACH_XIAOMI_VINCE tidak aktif"; exit 1; }
@@ -64,10 +68,12 @@ jobs:
             || { echo "::error::CONFIG_USER_NS tidak aktif"; exit 1; }
           grep -q '^CONFIG_TUN=y$' out/.config \
             || { echo "::error::CONFIG_TUN tidak aktif"; exit 1; }
-          grep -q '^CONFIG_KSU=y$' out/.config \
-            || { echo "::error::CONFIG_KSU tidak aktif (KernelSU gagal dipilih)"; exit 1; }
-          grep -q '^CONFIG_KSU_TAMPER_SYSCALL_TABLE=y$' out/.config \
-            || { echo "::error::CONFIG_KSU_TAMPER_SYSCALL_TABLE tidak aktif"; exit 1; }
+          if [ "${{ matrix.variant }}" = "ksu" ]; then
+            grep -q '^CONFIG_KSU=y$' out/.config \
+              || { echo "::error::CONFIG_KSU tidak aktif (KernelSU gagal dipilih)"; exit 1; }
+            grep -q '^CONFIG_KSU_TAMPER_SYSCALL_TABLE=y$' out/.config \
+              || { echo "::error::CONFIG_KSU_TAMPER_SYSCALL_TABLE tidak aktif"; exit 1; }
+          fi
 
       - name: Patch Droidspaces (non-GKI)
         run: |
@@ -157,6 +163,6 @@ jobs:
       - name: Unggah artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Kernel-${{ inputs.kernelname || 'Droidspaces' }}-vince
+          name: Kernel-Droidspaces-${{ matrix.variant }}-vince
           path: ${{ env.ZIPNAME }}
           if-no-files-found: error
